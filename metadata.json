@@ -1,0 +1,6 @@
+{
+  "name": "OrderBlock — NSE F&O Order Block & Intraday Strength Terminal",
+  "description": "Live institutional order block scanner and intraday directional strength terminal for NSE F&O stocks with Z, S1, and R1 structural levels, sector caps, and trade journaling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
