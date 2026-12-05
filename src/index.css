@@ -47,6 +47,25 @@
   background: rgba(148, 163, 184, 0.38);
 }
 
+@keyframes ob-flow-dash {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-ob-flow {
+  stroke-dasharray: 6 10;
+  animation: ob-flow-dash 2.2s linear infinite;
+}
+
+.animate-ob-flow-slow {
+  stroke-dasharray: 10 18;
+  animation: ob-flow-dash 3.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

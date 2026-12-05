@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { buildMarketSnapshot } from './data/fnoEngine';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { INITIAL_JOURNAL_ENTRIES } from './data/initialJournal';
 import {
   JournalEntry,
   JournalTradeStatus,
+  MarketIndex,
   NavTab,
+  SectorSummary,
   StockSignal,
 } from './types/market';
 import { TerminalView } from './components/TerminalView';
@@ -14,6 +15,18 @@ import { MethodologyView } from './components/MethodologyView';
 import { PricingView } from './components/PricingView';
 import { StockInspectorModal } from './components/StockInspectorModal';
 import { PositionSizerDrawer } from './components/PositionSizerDrawer';
+
+interface MarketSnapshotPayload {
+  stocks: StockSignal[];
+  indices: MarketIndex[];
+  sectors: SectorSummary[];
+  sessionDate?: string;
+  scanTime: string;
+  marketState: string;
+  source: 'live_nse';
+  fetchedAt: number;
+  universeScanned: number;
+}
 
 const JOURNAL_STORAGE_KEY = 'orderblock_journal_v1';
 
@@ -27,7 +40,10 @@ const NAV_ITEMS: { id: NavTab; label: string }[] = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('terminal');
-  const [tickOffset, setTickOffset] = useState<number>(0);
+  const [snapshot, setSnapshot] = useState<MarketSnapshotPayload | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [autoScan, setAutoScan] = useState<boolean>(true);
   const [sectorFilter, setSectorFilter] = useState<string>('All Sectors');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
@@ -54,24 +70,83 @@ export default function App() {
     }
   }, [journalEntries]);
 
-  useEffect(() => {
-    if (!autoScan) return;
-    const timer = window.setInterval(() => {
-      setTickOffset((t) => t + 1);
-    }, 8000);
-    return () => window.clearInterval(timer);
-  }, [autoScan]);
+  const fetchSnapshotOnce = useCallback(async (forceRefresh = false) => {
+    try {
+      if (forceRefresh) {
+        setIsRefreshing(true);
+      }
+      const res = await fetch(
+        forceRefresh ? '/api/market/refresh' : '/api/market/snapshot',
+        { method: forceRefresh ? 'POST' : 'GET' }
+      );
+      if (!res.ok) {
+        throw new Error('Live NSE market endpoint returned an error');
+      }
+      const data = (await res.json()) as MarketSnapshotPayload;
+      setSnapshot(data);
+      setFeedError(null);
+    } catch {
+      setFeedError('Unable to reach live NSE market feed. Check network connection and retry.');
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
 
-  const snapshot = useMemo(() => buildMarketSnapshot(tickOffset), [tickOffset]);
+  // Subscribe to real-time SSE stream when Auto-Scan is active, or fetch once when paused
+  useEffect(() => {
+    if (!autoScan) {
+      if (!snapshot) {
+        void fetchSnapshotOnce(false);
+      }
+      return;
+    }
+
+    let fallbackTimer: number | null = null;
+    const source = new EventSource('/api/market/stream');
+
+    const handleSnapshotEvent = (event: MessageEvent) => {
+      try {
+        const data = JSON.parse(event.data) as MarketSnapshotPayload;
+        setSnapshot(data);
+        setFeedError(null);
+        setIsLoading(false);
+      } catch {
+        // Ignore malformed event frame
+      }
+    };
+
+    source.addEventListener('snapshot', handleSnapshotEvent);
+    source.onerror = () => {
+      // If SSE temporarily disconnects, fall back to direct REST fetch
+      if (!snapshot && fallbackTimer === null) {
+        fallbackTimer = window.setTimeout(() => {
+          void fetchSnapshotOnce(false);
+        }, 1200);
+      }
+    };
+
+    return () => {
+      source.removeEventListener('snapshot', handleSnapshotEvent);
+      source.close();
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+      }
+    };
+  }, [autoScan, fetchSnapshotOnce]);
+
+  const stocks = snapshot?.stocks ?? [];
+  const indices = snapshot?.indices ?? [];
+  const sectors = snapshot?.sectors ?? [];
 
   const selectedStock: StockSignal | null = useMemo(() => {
     if (!selectedSymbol) return null;
-    return snapshot.stocks.find((s) => s.symbol === selectedSymbol) ?? null;
-  }, [snapshot.stocks, selectedSymbol]);
+    return stocks.find((s) => s.symbol === selectedSymbol) ?? null;
+  }, [stocks, selectedSymbol]);
 
   const handleNavigateInspector = (direction: 'prev' | 'next') => {
     if (!selectedStock) return;
-    const sameSide = snapshot.stocks.filter((s) => s.side === selectedStock.side);
+    const sameSide = stocks.filter((s) => s.side === selectedStock.side);
     const idx = sameSide.findIndex((s) => s.symbol === selectedStock.symbol);
     if (idx === -1) return;
     const nextIdx =
@@ -206,23 +281,53 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {activeTab === 'terminal' && (
-          <TerminalView
-            stocks={snapshot.stocks}
-            indices={snapshot.indices}
-            scanTime={snapshot.scanTime}
-            autoScan={autoScan}
-            onToggleAutoScan={() => setAutoScan((v) => !v)}
-            onManualScan={() => setTickOffset((t) => t + 1)}
-            sectorFilter={sectorFilter}
-            onSectorFilterChange={setSectorFilter}
-            onSelectStock={(stock) => setSelectedSymbol(stock.symbol)}
-          />
+        {feedError && (
+          <div className="mb-5 rounded-lg border border-amber-500/35 bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
+            <span>{feedError}</span>
+            <button
+              type="button"
+              onClick={() => void fetchSnapshotOnce(true)}
+              className="px-3 py-1.5 rounded-md border border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 font-medium transition-colors whitespace-nowrap"
+            >
+              Retry Live Feed
+            </button>
+          </div>
         )}
+
+        {activeTab === 'terminal' &&
+          (isLoading && !snapshot ? (
+            <div className="space-y-5">
+              <div className="h-16 rounded-lg border border-white/[0.08] bg-[#0F141B] animate-pulse" />
+              <div className="h-[520px] rounded-xl border border-white/[0.08] bg-[#070B12] flex flex-col items-center justify-center gap-2 text-sm text-slate-300">
+                <div className="font-display font-semibold text-white">
+                  Connecting to Live NSE F&amp;O Feed...
+                </div>
+                <div className="text-xs text-slate-400">
+                  Fetching live 5-minute intraday candles, 50-day volatility baselines, and Order Block levels
+                </div>
+              </div>
+            </div>
+          ) : (
+            <TerminalView
+              stocks={stocks}
+              indices={indices}
+              sessionDate={snapshot?.sessionDate}
+              scanTime={snapshot?.scanTime ?? '--:-- IST'}
+              fetchedAt={snapshot?.fetchedAt}
+              marketState={snapshot?.marketState}
+              isRefreshing={isRefreshing}
+              autoScan={autoScan}
+              onToggleAutoScan={() => setAutoScan((v) => !v)}
+              onManualScan={() => void fetchSnapshotOnce(true)}
+              sectorFilter={sectorFilter}
+              onSectorFilterChange={setSectorFilter}
+              onSelectStock={(stock) => setSelectedSymbol(stock.symbol)}
+            />
+          ))}
 
         {activeTab === 'sectors' && (
           <SectorFlowView
-            sectors={snapshot.sectors}
+            sectors={sectors}
             onInspectSector={handleInspectSectorFromFlow}
           />
         )}
@@ -248,7 +353,7 @@ export default function App() {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
           <div className="space-y-1 max-w-2xl">
             <div className="text-slate-300 font-medium">
-              OrderBlock · Institutional Price Action &amp; Intraday Strength Analytics for NSE F&amp;O
+              OrderBlock · Live Institutional Price Action &amp; Intraday Strength Analytics for NSE F&amp;O
             </div>
             <p>
               Analytical software for educational purposes only. Not SEBI-registered; data and structural levels (Z, S1, R1) are formulaic outputs and not buy or sell recommendations.
@@ -287,7 +392,7 @@ export default function App() {
       <PositionSizerDrawer
         isOpen={sizerOpen}
         onClose={() => setSizerOpen(false)}
-        stocks={snapshot.stocks}
+        stocks={stocks}
         onLogTrade={handleAddJournalEntry}
       />
     </div>

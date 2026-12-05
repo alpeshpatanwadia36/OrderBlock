@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  Calendar,
+  Clock,
   Pause,
   Play,
   RefreshCw,
@@ -22,7 +24,11 @@ type LayoutMode = 'both' | 'pipeline' | 'boards';
 interface TerminalViewProps {
   stocks: StockSignal[];
   indices: MarketIndex[];
+  sessionDate?: string;
   scanTime: string;
+  fetchedAt?: number;
+  marketState?: string;
+  isRefreshing?: boolean;
   autoScan: boolean;
   onToggleAutoScan: () => void;
   onManualScan: () => void;
@@ -38,10 +44,32 @@ const RULE_LABELS: Record<RuleStatus, { text: string; className: string }> = {
   watchlist: { text: 'Board', className: 'text-slate-500' },
 };
 
+function formatNowIST(date: Date): { dateStr: string; timeStr: string } {
+  const dateStr = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+  const timeStr = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date);
+  return { dateStr, timeStr };
+}
+
 export const TerminalView: React.FC<TerminalViewProps> = ({
   stocks,
   indices,
+  sessionDate,
   scanTime,
+  fetchedAt,
+  marketState = 'REGULAR',
+  isRefreshing = false,
   autoScan,
   onToggleAutoScan,
   onManualScan,
@@ -53,6 +81,19 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [sortMode, setSortMode] = useState<SortMode>('strength');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('both');
+  const [nowIST, setNowIST] = useState(() => formatNowIST(new Date()));
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowIST(formatNowIST(new Date()));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const syncedTimeIST = useMemo(() => {
+    if (!fetchedAt) return null;
+    return formatNowIST(new Date(fetchedAt)).timeStr;
+  }, [fetchedAt]);
 
   const sectors = useMemo(() => {
     const set = new Set(stocks.map((s) => s.sector));
@@ -60,11 +101,14 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   }, [stocks]);
 
   const stats = useMemo(() => {
+    const totalBull = stocks.filter((s) => s.side === 'bullish').length;
+    const totalBear = stocks.filter((s) => s.side === 'bearish').length;
     const bullPicks = stocks.filter((s) => s.side === 'bullish' && s.ruleStatus === 'pick').length;
     const bearPicks = stocks.filter((s) => s.side === 'bearish' && s.ruleStatus === 'pick').length;
     const inZone = stocks.filter((s) => s.zoneState === 'in_zone').length;
     const eventRisk = stocks.filter((s) => s.ruleStatus === 'event_risk').length;
-    return { bullPicks, bearPicks, inZone, eventRisk };
+    const bullPct = stocks.length > 0 ? (totalBull / stocks.length) * 100 : 50;
+    return { totalBull, totalBear, bullPicks, bearPicks, inZone, eventRisk, bullPct };
   }, [stocks]);
 
   const filterAndSort = (list: StockSignal[]) => {
@@ -297,6 +341,45 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Always-Visible NSE Market Data Date/Time & Live IST Clock Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-lg border border-white/[0.08] bg-[#0D131B] px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-300 whitespace-nowrap">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>{marketState === 'REGULAR' ? 'NSE Live Data' : 'NSE Session Data'}</span>
+          </span>
+          <span className="font-mono-num font-semibold text-white whitespace-nowrap">
+            {sessionDate ?? nowIST.dateStr}
+          </span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="font-mono-num font-semibold text-emerald-300 whitespace-nowrap">
+            {scanTime}
+          </span>
+          <span className="text-slate-600 hidden sm:inline" aria-hidden="true">·</span>
+          <span className="text-slate-400 hidden sm:inline whitespace-nowrap">
+            {marketState === 'REGULAR' ? 'Market Open (09:15–15:30 IST)' : 'Market Closed · Showing Latest Session'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-slate-300">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="text-slate-400 font-sans">IST Now:</span>
+            <span className="text-slate-100">{nowIST.dateStr}</span>
+            <span className="text-slate-500">·</span>
+            <span className="text-white font-semibold">{nowIST.timeStr} IST</span>
+          </span>
+          {syncedTimeIST && (
+            <>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="text-slate-400 whitespace-nowrap">
+                Synced {syncedTimeIST} IST
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
       {/* Market Breadth & Session Strip */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch border-b border-white/[0.08] pb-5">
         {/* Indices */}
@@ -326,18 +409,23 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           ))}
         </div>
 
-        {/* F&O Breadth Meter */}
+        {/* Live NSE F&O Breadth Meter */}
         <div className="lg:col-span-4 flex flex-col justify-center">
           <div className="flex items-center justify-between text-xs mb-1.5">
-            <span className="text-slate-400">NSE F&amp;O Breadth (204 stocks)</span>
+            <span className="text-slate-400">
+              Live NSE F&amp;O Breadth ({stocks.length} scanned)
+            </span>
             <span className="font-mono-num text-slate-300">
-              <span className="text-emerald-400">128 Bull</span>
+              <span className="text-emerald-400">{stats.totalBull} Bull</span>
               <span className="text-slate-600 mx-1.5">/</span>
-              <span className="text-red-400">76 Bear</span>
+              <span className="text-rose-400">{stats.totalBear} Bear</span>
             </span>
           </div>
-          <div className="h-2 w-full rounded-xs bg-red-500/35 overflow-hidden flex">
-            <div className="h-full bg-emerald-500" style={{ width: '62.7%' }} />
+          <div className="h-2 w-full rounded-xs bg-rose-500/35 overflow-hidden flex">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${stats.bullPct.toFixed(1)}%` }}
+            />
           </div>
           <div className="mt-1.5 flex items-center gap-3 text-[11px] text-slate-400 font-mono-num">
             <span>{stats.bullPicks + stats.bearPicks} Official Picks</span>
@@ -350,10 +438,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
         {/* Live Scan Controls */}
         <div className="lg:col-span-3 flex items-center lg:justify-end gap-2">
-          <div className="text-right mr-1 hidden xl:block">
-            <div className="text-[11px] text-slate-500">Last Scan</div>
-            <div className="text-xs font-mono-num text-slate-200">{scanTime}</div>
-          </div>
           <button
             type="button"
             onClick={onToggleAutoScan}
@@ -364,16 +448,17 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
             }`}
           >
             {autoScan ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            {autoScan ? 'Auto-Scan On' : 'Auto-Scan Off'}
+            {autoScan ? 'Live Stream On' : 'Stream Paused'}
           </button>
           <button
             type="button"
             onClick={onManualScan}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-white/[0.1] bg-[#0F141B] text-slate-200 hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0"
-            title="Run 1-minute strength scan now"
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-white/[0.1] bg-[#0F141B] text-slate-200 hover:bg-white/[0.06] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            title="Fetch fresh live NSE prices now"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Rescan
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            {isRefreshing ? 'Syncing' : 'Refresh'}
           </button>
         </div>
       </div>
@@ -410,7 +495,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
       {/* Rich Visual Top-10 Calculation Pipeline */}
       {layoutMode !== 'boards' && (
-        <TopTenPipeline stocks={stocks} onSelectStock={onSelectStock} />
+        <TopTenPipeline
+          stocks={stocks}
+          autoScan={autoScan}
+          onSelectStock={onSelectStock}
+        />
       )}
 
       {/* Workspace Filter & Search Bar + Full Dual Boards */}
@@ -506,8 +595,8 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
           {/* Signature Dual-Board Split */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            {renderBoard('Bullish Board', 'bullish', bullishStocks, 128)}
-            {renderBoard('Bearish Board', 'bearish', bearishStocks, 76)}
+            {renderBoard('Bullish Board', 'bullish', bullishStocks, stats.totalBull)}
+            {renderBoard('Bearish Board', 'bearish', bearishStocks, stats.totalBear)}
           </div>
         </div>
       )}
