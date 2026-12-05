@@ -310,6 +310,36 @@ function generateStockSession(seed: StockSeed, tickOffset = 0): Omit<StockSignal
 
   const changePct = Number((((ltp - prevClose) / prevClose) * 100).toFixed(2));
 
+  // Build 18-point normalized directional trajectory from 09:15 open to current candle
+  const trajectory: number[] = [];
+  const sampleCount = 18;
+  for (let s = 0; s < sampleCount; s++) {
+    const idx = Math.min(
+      candles.length - 1,
+      Math.round((s / (sampleCount - 1)) * (candles.length - 1))
+    );
+    const c = candles[idx];
+    const signedNorm = (c.close - open) / Math.max(0.1, avgDailyMove50d);
+    trajectory.push(Number(signedNorm.toFixed(3)));
+  }
+
+  // Deterministic OI build-up and 1-5 structural conviction rating
+  const oiChangePct = Number(
+    (seed.volumeRatio * 4.2 + (seed.targetStrength - 0.8) * 3.1 + rng() * 2.4).toFixed(1)
+  );
+  const buildupType = seed.side === 'bullish' ? 'LONG BUILD-UP' : 'SHORT BUILD-UP';
+  const convictionScore = Math.min(
+    5,
+    Math.max(
+      2,
+      Math.round(
+        (strengthScore >= 2.0 ? 2 : 1) +
+          (seed.volumeRatio >= 2.0 ? 1 : 0) +
+          (zoneState === 'in_zone' ? 2 : zoneState === 'approaching' ? 1 : 0)
+      )
+    )
+  );
+
   return {
     symbol: seed.symbol,
     name: seed.name,
@@ -328,6 +358,10 @@ function generateStockSession(seed: StockSeed, tickOffset = 0): Omit<StockSignal
     oneSidedRatio,
     strengthScore,
     volumeRatio: seed.volumeRatio,
+    oiChangePct,
+    buildupType,
+    convictionScore,
+    trajectory,
     zoneState,
     distanceToZPct,
     levels,

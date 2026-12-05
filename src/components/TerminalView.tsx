@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { MarketIndex, RuleStatus, StockSignal } from '../types/market';
 import { formatINR } from '../data/fnoEngine';
+import { TopTenPipeline } from './TopTenPipeline';
 
 type FilterMode = 'all' | 'pick' | 'in_zone' | 'sector_cap' | 'event_risk';
 type SortMode = 'strength' | 'change' | 'distance' | 'volume';
+type LayoutMode = 'both' | 'pipeline' | 'boards';
 
 interface TerminalViewProps {
   stocks: StockSignal[];
@@ -50,6 +52,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [sortMode, setSortMode] = useState<SortMode>('strength');
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>('both');
 
   const sectors = useMemo(() => {
     const set = new Set(stocks.map((s) => s.sector));
@@ -111,11 +114,23 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const renderBoard = (title: string, side: 'bullish' | 'bearish', rows: StockSignal[], totalUniverse: number) => {
     const isBull = side === 'bullish';
     return (
-      <section className="rounded-lg border border-white/[0.08] bg-[#0F141B] overflow-hidden flex flex-col">
+      <section
+        className={`rounded-xl border overflow-hidden flex flex-col ${
+          isBull
+            ? 'border-emerald-500/25 bg-[#0A1014]'
+            : 'border-rose-500/25 bg-[#100A0E]'
+        }`}
+      >
         {/* Board Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-4 py-3">
+        <div
+          className={`flex items-center justify-between gap-4 border-b px-4 py-3 ${
+            isBull
+              ? 'border-emerald-500/20 bg-gradient-to-r from-emerald-950/55 via-[#0B1515] to-[#0A1014]'
+              : 'border-rose-500/20 bg-gradient-to-r from-rose-950/55 via-[#170B10] to-[#100A0E]'
+          }`}
+        >
           <div className="flex items-baseline gap-2.5 min-w-0">
-            <h2 className="text-sm font-semibold text-white tracking-tight whitespace-nowrap">
+            <h2 className="font-display text-sm font-bold text-white tracking-tight whitespace-nowrap">
               {title}
             </h2>
             <span className="text-xs text-slate-400 font-mono-num truncate">
@@ -123,11 +138,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
             </span>
           </div>
           <span
-            className={`text-xs font-mono-num whitespace-nowrap shrink-0 ${
-              isBull ? 'text-emerald-400' : 'text-red-400'
+            className={`text-xs font-mono-num font-medium whitespace-nowrap shrink-0 ${
+              isBull ? 'text-emerald-400' : 'text-rose-400'
             }`}
           >
-            {isBull ? 'Z & S1 Invalidation' : 'Z & R1 Invalidation'}
+            {isBull ? 'LONG BUILD-UP · Z & S1' : 'SHORT BUILD-UP · Z & R1'}
           </span>
         </div>
 
@@ -213,10 +228,13 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Intraday Strength Score */}
+                      {/* Intraday Strength Score & OI Delta */}
                       <td className="py-2.5 px-2 text-right font-mono-num whitespace-nowrap">
                         <div className="text-slate-100 font-medium leading-tight">
                           {stock.strengthScore.toFixed(2)}x
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400 leading-tight">
+                          OI +{stock.oiChangePct.toFixed(1)}%
                         </div>
                         <div className="mt-1 ml-auto h-1 w-14 rounded-xs bg-white/[0.07] overflow-hidden">
                           <div
@@ -225,7 +243,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                                 ? 'bg-amber-400'
                                 : isBull
                                   ? 'bg-emerald-500'
-                                  : 'bg-red-500'
+                                  : 'bg-rose-500'
                             }`}
                             style={{ width: `${scoreBarPct}%` }}
                           />
@@ -360,110 +378,139 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         </div>
       </div>
 
-      {/* Workspace Filter & Search Bar */}
+      {/* Workspace Layout Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          {/* Search Input */}
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search F&O symbol or sector..."
-              className="w-full rounded-md border border-white/[0.1] bg-[#0F141B] pl-9 pr-8 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Interactive Rule Filter Segmented Control */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
-            {(
-              [
-                { id: 'all', label: 'All' },
-                { id: 'pick', label: 'Official Picks' },
-                { id: 'in_zone', label: 'In Z Zone' },
-                { id: 'sector_cap', label: 'Sector Cap' },
-                { id: 'event_risk', label: 'Event Risk' },
-              ] as { id: FilterMode; label: string }[]
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterMode(tab.id)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
-                  filterMode === tab.id
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
+          {(
+            [
+              { id: 'both', label: 'Pipeline + Boards' },
+              { id: 'pipeline', label: 'Top-10 Flow' },
+              { id: 'boards', label: 'Boards Only' },
+            ] as { id: LayoutMode; label: string }[]
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => setLayoutMode(mode.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
+                layoutMode === mode.id
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
         </div>
 
-        {/* Sector & Sort Selectors */}
-        <div className="flex items-center gap-2.5">
-          <select
-            aria-label="Filter by sector"
-            value={sectorFilter}
-            onChange={(e) => onSectorFilterChange(e.target.value)}
-            className="rounded-md border border-white/[0.1] bg-[#0F141B] px-3 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
-          >
-            {sectors.map((sec) => (
-              <option key={sec} value={sec} className="bg-[#0F141B]">
-                {sec}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Sort board by"
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value as SortMode)}
-            className="rounded-md border border-white/[0.1] bg-[#0F141B] px-3 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
-          >
-            <option value="strength" className="bg-[#0F141B]">
-              Sort: Strength Score
-            </option>
-            <option value="distance" className="bg-[#0F141B]">
-              Sort: Nearest to Z
-            </option>
-            <option value="change" className="bg-[#0F141B]">
-              Sort: % Change
-            </option>
-            <option value="volume" className="bg-[#0F141B]">
-              Sort: Volume Ratio
-            </option>
-          </select>
-        </div>
-      </div>
-
-      {/* Helper Prompt */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-        <span>
-          Select any stock row to inspect its 5-minute candlestick chart, Order Block zone (Z), and invalidation boundary (S1 / R1).
-        </span>
-        <span className="font-mono-num text-slate-500">
-          Formula: One-Directional Move ÷ 50D Avg Daily Move
+        <span className="text-xs font-mono-num text-slate-500">
+          Formula: One-Directional Move ÷ 50D Avg Daily Move · Sector Cap 2/2
         </span>
       </div>
 
-      {/* Signature Dual-Board Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {renderBoard('Bullish Board', 'bullish', bullishStocks, 128)}
-        {renderBoard('Bearish Board', 'bearish', bearishStocks, 76)}
-      </div>
+      {/* Rich Visual Top-10 Calculation Pipeline */}
+      {layoutMode !== 'boards' && (
+        <TopTenPipeline stocks={stocks} onSelectStock={onSelectStock} />
+      )}
+
+      {/* Workspace Filter & Search Bar + Full Dual Boards */}
+      {layoutMode !== 'pipeline' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+              {/* Search Input */}
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search F&O symbol or sector..."
+                  className="w-full rounded-md border border-white/[0.1] bg-[#0F141B] pl-9 pr-8 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Interactive Rule Filter Segmented Control */}
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'pick', label: 'Official Picks' },
+                    { id: 'in_zone', label: 'In Z Zone' },
+                    { id: 'sector_cap', label: 'Sector Cap' },
+                    { id: 'event_risk', label: 'Event Risk' },
+                  ] as { id: FilterMode; label: string }[]
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterMode(tab.id)}
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
+                      filterMode === tab.id
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Sector & Sort Selectors */}
+            <div className="flex items-center gap-2.5">
+              <select
+                aria-label="Filter by sector"
+                value={sectorFilter}
+                onChange={(e) => onSectorFilterChange(e.target.value)}
+                className="rounded-md border border-white/[0.1] bg-[#0F141B] px-3 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
+              >
+                {sectors.map((sec) => (
+                  <option key={sec} value={sec} className="bg-[#0F141B]">
+                    {sec}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Sort board by"
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                className="rounded-md border border-white/[0.1] bg-[#0F141B] px-3 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="strength" className="bg-[#0F141B]">
+                  Sort: Strength Score
+                </option>
+                <option value="distance" className="bg-[#0F141B]">
+                  Sort: Nearest to Z
+                </option>
+                <option value="change" className="bg-[#0F141B]">
+                  Sort: % Change
+                </option>
+                <option value="volume" className="bg-[#0F141B]">
+                  Sort: Volume Ratio
+                </option>
+              </select>
+            </div>
+          </div>
+
+          {/* Signature Dual-Board Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {renderBoard('Bullish Board', 'bullish', bullishStocks, 128)}
+            {renderBoard('Bearish Board', 'bearish', bearishStocks, 76)}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -59,6 +59,10 @@ export interface StockSignal {
   oneSidedRatio: number; // must be > 2.0 to register strength
   strengthScore: number; // oneDirMove / avgDailyMove50d
   volumeRatio: number; // today volume vs 20d avg
+  oiChangePct: number; // Open Interest % change
+  buildupType: 'LONG BUILD-UP' | 'SHORT BUILD-UP';
+  convictionScore: number; // 1 to 5 structural alignment
+  trajectory: number[]; // 18 normalized strength points from 09:15 to now
   rank: number; // 1-indexed rank on its board
   boardTotal: number;
   percentile: number; // e.g. 99.6 for top bullish, 0.4 for top bearish
