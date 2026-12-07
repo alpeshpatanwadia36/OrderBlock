@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { SectorSummary } from '../types/market';
+import { StockIcon } from './StockIcon';
 
 interface SectorFlowViewProps {
   sectors: SectorSummary[];
@@ -158,22 +159,25 @@ export const SectorFlowView: React.FC<SectorFlowViewProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
-                      <span className="font-mono-num font-medium text-slate-200">
-                        {sec.topSymbol}
-                      </span>
-                      <span
-                        className={`ml-2 text-xs font-mono-num inline-flex items-center ${
-                          sec.topChangePct >= 0 ? 'text-emerald-400' : 'text-red-400'
-                        }`}
-                      >
-                        {sec.topChangePct >= 0 ? (
-                          <ArrowUpRight className="w-3 h-3" />
-                        ) : (
-                          <ArrowDownRight className="w-3 h-3" />
-                        )}
-                        {sec.topChangePct >= 0 ? '+' : ''}
-                        {sec.topChangePct.toFixed(2)}%
-                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <StockIcon symbol={sec.topSymbol} size="sm" />
+                        <span className="font-mono-num font-medium text-slate-200">
+                          {sec.topSymbol}
+                        </span>
+                        <span
+                          className={`text-xs font-mono-num inline-flex items-center ${
+                            sec.topChangePct >= 0 ? 'text-emerald-400' : 'text-red-400'
+                          }`}
+                        >
+                          {sec.topChangePct >= 0 ? (
+                            <ArrowUpRight className="w-3 h-3" />
+                          ) : (
+                            <ArrowDownRight className="w-3 h-3" />
+                          )}
+                          {sec.topChangePct >= 0 ? '+' : ''}
+                          {sec.topChangePct.toFixed(2)}%
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                       <button

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 import { StockSignal } from '../types/market';
 import { formatINR } from '../data/fnoEngine';
+import { StockIcon } from './StockIcon';
 
 interface TopTenPipelineProps {
   stocks: StockSignal[];
@@ -472,12 +473,8 @@ export const TopTenPipeline: React.FC<TopTenPipelineProps> = ({
         <div className="grid grid-cols-12 gap-2.5 items-center">
           {/* Left Identity */}
           <div className="col-span-5 min-w-0 space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`w-2 h-2 rounded-[2px] shrink-0 ${
-                  isBull ? 'bg-emerald-300' : 'bg-rose-300'
-                }`}
-              />
+            <div className="flex items-center gap-2">
+              <StockIcon symbol={stock.symbol} size="sm" />
               <span className="font-display text-sm font-extrabold tracking-tight text-white truncate">
                 {stock.symbol}
               </span>
@@ -1218,9 +1215,12 @@ export const TopTenPipeline: React.FC<TopTenPipelineProps> = ({
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between text-[10px] font-mono-num">
-                        <span className="font-extrabold text-white truncate">{s.symbol}</span>
-                        <span className="text-[8.5px] text-emerald-300 font-semibold">
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
+                        <span className="inline-flex items-center gap-1 min-w-0">
+                          <StockIcon symbol={s.symbol} size="xs" />
+                          <span className="font-extrabold text-white truncate">{s.symbol}</span>
+                        </span>
+                        <span className="text-[8.5px] text-emerald-300 font-semibold shrink-0">
                           +{s.changePct.toFixed(1)}%
                         </span>
                       </div>
@@ -1459,9 +1459,12 @@ export const TopTenPipeline: React.FC<TopTenPipelineProps> = ({
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between text-[10px] font-mono-num">
-                        <span className="font-extrabold text-white truncate">{s.symbol}</span>
-                        <span className="text-[8.5px] text-rose-300 font-semibold">
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
+                        <span className="inline-flex items-center gap-1 min-w-0">
+                          <StockIcon symbol={s.symbol} size="xs" />
+                          <span className="font-extrabold text-white truncate">{s.symbol}</span>
+                        </span>
+                        <span className="text-[8.5px] text-rose-300 font-semibold shrink-0">
                           {s.changePct.toFixed(1)}%
                         </span>
                       </div>

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, Plus, Trash2, X } from 'lucide-react';
 import { JournalEntry, JournalTradeStatus, Side } from '../types/market';
 import { formatINR } from '../data/fnoEngine';
+import { StockIcon } from './StockIcon';
 
 interface TradeJournalViewProps {
   entries: JournalEntry[];
@@ -382,19 +383,24 @@ export const TradeJournalView: React.FC<TradeJournalViewProps> = ({
                       <div className="text-slate-200">{entry.date}</div>
                       <div>{entry.time} IST</div>
                     </td>
-                    <td className="py-3 px-3 min-w-[170px]">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-white">{entry.symbol}</span>
-                        <span
-                          className={`text-xs ${
-                            entry.side === 'bullish' ? 'text-emerald-400' : 'text-red-400'
-                          }`}
-                        >
-                          {entry.side === 'bullish' ? 'Long' : 'Short'}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500 max-w-[260px] truncate" title={entry.notes}>
-                        {entry.notes}
+                    <td className="py-3 px-3 min-w-[190px]">
+                      <div className="flex items-start gap-2.5">
+                        <StockIcon symbol={entry.symbol} size="sm" className="mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-white">{entry.symbol}</span>
+                            <span
+                              className={`text-xs ${
+                                entry.side === 'bullish' ? 'text-emerald-400' : 'text-red-400'
+                              }`}
+                            >
+                              {entry.side === 'bullish' ? 'Long' : 'Short'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 max-w-[240px] truncate" title={entry.notes}>
+                            {entry.notes}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-3 text-right font-mono-num text-slate-200 whitespace-nowrap">

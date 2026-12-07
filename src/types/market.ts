@@ -122,4 +122,4 @@ export interface JournalEntry {
   notes: string;
 }
 
-export type NavTab = 'terminal' | 'sectors' | 'journal' | 'methodology' | 'pricing';
+export type NavTab = 'terminal' | 'sectors' | 'journal' | 'methodology' | 'pricing' | 'users';

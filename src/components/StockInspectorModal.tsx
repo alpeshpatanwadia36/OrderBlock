@@ -14,9 +14,11 @@ import {
 import { JournalEntry, StockSignal } from '../types/market';
 import { formatINR } from '../data/fnoEngine';
 import { OrderBlockChart } from './OrderBlockChart';
+import { StockIcon } from './StockIcon';
 
 interface StockInspectorModalProps {
   stock: StockSignal;
+  isAdmin: boolean;
   onClose: () => void;
   onNavigate: (direction: 'prev' | 'next') => void;
   onLogTrade: (entry: Omit<JournalEntry, 'id'>) => void;
@@ -24,6 +26,7 @@ interface StockInspectorModalProps {
 
 export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
   stock,
+  isAdmin,
   onClose,
   onNavigate,
   onLogTrade,
@@ -98,7 +101,8 @@ export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
       >
         {/* Top Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 py-4">
-          <div className="flex items-center gap-4 min-w-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <StockIcon symbol={stock.symbol} size="lg" />
             <div>
               <div className="flex items-center gap-2.5">
                 <h2 id="inspector-title" className="text-xl font-bold tracking-tight text-white">
@@ -178,37 +182,41 @@ export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
             {/* Chart Overlay Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs font-medium text-slate-400">
-                5-Minute Intraday Structure &amp; Order Block Footprint
+                {isAdmin
+                  ? '5-Minute Intraday Structure & Order Block Footprint'
+                  : '5-Minute Intraday Price Action (Basic View)'}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { label: 'Opening Range', active: showOpeningRange, toggle: () => setShowOpeningRange((v) => !v) },
-                  { label: 'BOS', active: showBos, toggle: () => setShowBos((v) => !v) },
-                  { label: 'VWAP', active: showVwap, toggle: () => setShowVwap((v) => !v) },
-                  { label: 'T1 Target', active: showTargets, toggle: () => setShowTargets((v) => !v) },
-                ].map((ctrl) => (
-                  <button
-                    key={ctrl.label}
-                    type="button"
-                    onClick={ctrl.toggle}
-                    className={`px-2.5 py-1 text-xs rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                      ctrl.active
-                        ? 'border-slate-500 bg-slate-800 text-white'
-                        : 'border-white/[0.08] bg-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {ctrl.label}
-                  </button>
-                ))}
-              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: 'Opening Range', active: showOpeningRange, toggle: () => setShowOpeningRange((v) => !v) },
+                    { label: 'BOS', active: showBos, toggle: () => setShowBos((v) => !v) },
+                    { label: 'VWAP', active: showVwap, toggle: () => setShowVwap((v) => !v) },
+                    { label: 'T1 Target', active: showTargets, toggle: () => setShowTargets((v) => !v) },
+                  ].map((ctrl) => (
+                    <button
+                      key={ctrl.label}
+                      type="button"
+                      onClick={ctrl.toggle}
+                      className={`px-2.5 py-1 text-xs rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                        ctrl.active
+                          ? 'border-slate-500 bg-slate-800 text-white'
+                          : 'border-white/[0.08] bg-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {ctrl.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <OrderBlockChart
-              stock={stock}
-              showVwap={showVwap}
-              showOpeningRange={showOpeningRange}
-              showBos={showBos}
-              showTargets={showTargets}
+              stock={isAdmin ? stock : { ...stock, levels: null }}
+              showVwap={isAdmin ? showVwap : true}
+              showOpeningRange={isAdmin ? showOpeningRange : false}
+              showBos={isAdmin ? showBos : false}
+              showTargets={isAdmin ? showTargets : false}
             />
 
             {/* Formula Transparency Row */}
@@ -250,8 +258,42 @@ export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Rule Status, Levels (Z, S1/R1), Quick Position Sizer */}
+          {/* Right Column: Admin Structural Levels & Sizer OR Basic Quote Summary */}
           <div className="lg:col-span-4 p-5 space-y-5 bg-[#0C1016]">
+            {!isAdmin ? (
+              <div className="space-y-4">
+                <div className="rounded-lg border border-white/[0.08] bg-[#111720] p-4 space-y-2">
+                  <div className="text-xs font-semibold text-white">Basic Viewer Access</div>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    You have basic access to live NSE prices, session OHLC range, and 5-minute intraday candles. Institutional Order Block Zones (Z, S1/R1, BOS, 2R/3R targets) and the Position Sizer are restricted to Admin accounts.
+                  </p>
+                </div>
+
+                <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#111720] text-sm font-mono-num">
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-xs font-sans text-slate-400">Session Open</span>
+                    <span className="text-white">₹{formatINR(stock.open)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-xs font-sans text-slate-400">Previous Close</span>
+                    <span className="text-slate-200">₹{formatINR(stock.prevClose)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-xs font-sans text-slate-400">Day High</span>
+                    <span className="text-emerald-400">₹{formatINR(stock.dayHigh)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-xs font-sans text-slate-400">Day Low</span>
+                    <span className="text-rose-400">₹{formatINR(stock.dayLow)}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-xs font-sans text-slate-400">F&amp;O Lot Size</span>
+                    <span className="text-slate-200">{stock.lotSize}</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+            <>
             {/* Rule Audit */}
             <div className="rounded-lg border border-white/[0.08] bg-[#111720] p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-400">
@@ -429,6 +471,8 @@ export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
                   )}
                 </button>
               </div>
+            )}
+            </>
             )}
           </div>
         </div>

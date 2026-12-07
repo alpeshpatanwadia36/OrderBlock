@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookmarkPlus, Check, X } from 'lucide-react';
 import { JournalEntry, Side, StockSignal } from '../types/market';
 import { formatINR } from '../data/fnoEngine';
+import { StockIcon } from './StockIcon';
 
 interface PositionSizerDrawerProps {
   isOpen: boolean;
@@ -126,17 +127,20 @@ export const PositionSizerDrawer: React.FC<PositionSizerDrawerProps> = ({
           {/* Preset Picker from Live Board */}
           <label className="block">
             <span className="text-xs text-slate-400">Load Active Setup from Board</span>
-            <select
-              value={selectedSymbol}
-              onChange={(e) => applyStockPreset(e.target.value)}
-              className="mt-1.5 w-full rounded-md border border-white/[0.1] bg-[#090D12] px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-            >
-              {validStocks.map((s) => (
-                <option key={s.symbol} value={s.symbol} className="bg-[#090D12]">
-                  {s.symbol} ({s.side === 'bullish' ? 'Bull' : 'Bear'} · #{s.rank} · Score {s.strengthScore.toFixed(2)}x)
-                </option>
-              ))}
-            </select>
+            <div className="mt-1.5 flex items-center gap-2.5">
+              <StockIcon symbol={selectedSymbol} size="md" />
+              <select
+                value={selectedSymbol}
+                onChange={(e) => applyStockPreset(e.target.value)}
+                className="flex-1 min-w-0 rounded-md border border-white/[0.1] bg-[#090D12] px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              >
+                {validStocks.map((s) => (
+                  <option key={s.symbol} value={s.symbol} className="bg-[#090D12]">
+                    {s.symbol} ({s.side === 'bullish' ? 'Bull' : 'Bear'} · #{s.rank} · Score {s.strengthScore.toFixed(2)}x)
+                  </option>
+                ))}
+              </select>
+            </div>
           </label>
 
           {/* Capital & Risk % */}

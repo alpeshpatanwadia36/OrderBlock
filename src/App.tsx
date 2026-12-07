@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LogOut } from 'lucide-react';
 import { INITIAL_JOURNAL_ENTRIES } from './data/initialJournal';
 import {
   JournalEntry,
@@ -8,6 +9,9 @@ import {
   SectorSummary,
   StockSignal,
 } from './types/market';
+import { useAuth } from './context/AuthContext';
+import { AuthGateView } from './components/AuthGateView';
+import { AdminUsersView } from './components/AdminUsersView';
 import { TerminalView } from './components/TerminalView';
 import { SectorFlowView } from './components/SectorFlowView';
 import { TradeJournalView } from './components/TradeJournalView';
@@ -30,15 +34,23 @@ interface MarketSnapshotPayload {
 
 const JOURNAL_STORAGE_KEY = 'orderblock_journal_v1';
 
-const NAV_ITEMS: { id: NavTab; label: string }[] = [
+const ADMIN_NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: 'terminal', label: 'Terminal' },
   { id: 'sectors', label: 'Sector Flow' },
   { id: 'journal', label: 'Journal' },
   { id: 'methodology', label: 'Methodology' },
   { id: 'pricing', label: 'Pricing' },
+  { id: 'users', label: 'Users' },
+];
+
+const BASIC_NAV_ITEMS: { id: NavTab; label: string }[] = [
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'methodology', label: 'Methodology' },
 ];
 
 export default function App() {
+  const { user, authReady, accessLoading, isAdmin, isAuthorized, signOutUser } = useAuth();
+
   const [activeTab, setActiveTab] = useState<NavTab>('terminal');
   const [snapshot, setSnapshot] = useState<MarketSnapshotPayload | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -70,6 +82,16 @@ export default function App() {
     }
   }, [journalEntries]);
 
+  // If user is basic, ensure they cannot stay on an admin-only tab or keep sizer open
+  useEffect(() => {
+    if (!isAdmin) {
+      if (activeTab !== 'terminal' && activeTab !== 'methodology') {
+        setActiveTab('terminal');
+      }
+      setSizerOpen(false);
+    }
+  }, [isAdmin, activeTab]);
+
   const fetchSnapshotOnce = useCallback(async (forceRefresh = false) => {
     try {
       if (forceRefresh) {
@@ -97,8 +119,12 @@ export default function App() {
     }
   }, []);
 
-  // Immediate REST snapshot on load + live SSE stream with automatic 20s REST polling fallback (for Vercel serverless)
+  // Only connect to live NSE feed once the user is signed in and authorized
   useEffect(() => {
+    if (!authReady || accessLoading || !isAuthorized) {
+      return;
+    }
+
     void fetchSnapshotOnce(false);
 
     if (!autoScan) {
@@ -134,7 +160,6 @@ export default function App() {
 
       source.addEventListener('snapshot', handleSnapshotEvent);
       source.onerror = () => {
-        // Serverless deployments (e.g. Vercel) do not keep SSE open — switch cleanly to 20s REST polling
         if (!sseClosed) {
           sseClosed = true;
           source?.close();
@@ -153,7 +178,7 @@ export default function App() {
         window.clearInterval(pollTimer);
       }
     };
-  }, [autoScan, fetchSnapshotOnce]);
+  }, [authReady, accessLoading, isAuthorized, autoScan, fetchSnapshotOnce]);
 
   const stocks = snapshot?.stocks ?? [];
   const indices = snapshot?.indices ?? [];
@@ -221,9 +246,16 @@ export default function App() {
     setActiveTab('terminal');
   };
 
+  // Block all dashboard UI unless signed in via Gmail and approved (Admin or Active Basic User)
+  if (!authReady || accessLoading || !isAuthorized) {
+    return <AuthGateView />;
+  }
+
+  const navItems = isAdmin ? ADMIN_NAV_ITEMS : BASIC_NAV_ITEMS;
+
   return (
     <div className="min-h-screen bg-[#090D12] text-[#E6EDF3] flex flex-col">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
+      {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090D12]/95 backdrop-blur-xs">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
@@ -235,12 +267,12 @@ export default function App() {
             OrderBlock
           </button>
 
-          {/* Zone 2: 5 clean single-line text links */}
+          {/* Zone 2: Role-Filtered Navigation Links */}
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-7 text-sm font-medium"
           >
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
@@ -262,14 +294,39 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 Primary CTA Button */}
-          <div className="shrink-0">
+          {/* Zone 3: Admin CTA + Signed-in Account / Sign Out */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="hidden lg:flex flex-col items-end leading-tight">
+              <span className="text-[11px] font-mono-num text-slate-300 max-w-[180px] truncate">
+                {user?.email}
+              </span>
+              <span
+                className={`text-[10px] font-semibold ${
+                  isAdmin ? 'text-emerald-400' : 'text-slate-400'
+                }`}
+              >
+                {isAdmin ? 'Admin' : 'Basic Viewer'}
+              </span>
+            </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setSizerOpen(true)}
+                className="px-3.5 py-2 text-xs font-semibold rounded-md bg-emerald-500 text-[#090D12] hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0"
+              >
+                Position Sizer
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setSizerOpen(true)}
-              className="px-4 py-2 text-xs font-semibold rounded-md bg-emerald-500 text-[#090D12] hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0"
+              onClick={() => void signOutUser()}
+              title={`Sign out (${user?.email ?? ''})`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-white/[0.1] text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0"
             >
-              Position Sizer
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </div>
@@ -279,7 +336,7 @@ export default function App() {
           aria-label="Mobile navigation"
           className="md:hidden border-t border-white/[0.06] px-4 overflow-x-auto flex items-center gap-5 text-xs font-medium"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
@@ -301,7 +358,7 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {feedError && (
+        {feedError && activeTab === 'terminal' && (
           <div className="mb-5 rounded-lg border border-amber-500/35 bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200">
             <span>{feedError}</span>
             <button
@@ -323,7 +380,7 @@ export default function App() {
                   Connecting to Live NSE F&amp;O Feed...
                 </div>
                 <div className="text-xs text-slate-400">
-                  Fetching live 5-minute intraday candles, 50-day volatility baselines, and Order Block levels
+                  Fetching live 5-minute intraday candles, volatility baselines, and live market quotes
                 </div>
               </div>
             </div>
@@ -331,6 +388,7 @@ export default function App() {
             <TerminalView
               stocks={stocks}
               indices={indices}
+              isAdmin={isAdmin}
               sessionDate={snapshot?.sessionDate}
               scanTime={snapshot?.scanTime ?? '--:-- IST'}
               fetchedAt={snapshot?.fetchedAt}
@@ -345,14 +403,14 @@ export default function App() {
             />
           ))}
 
-        {activeTab === 'sectors' && (
+        {isAdmin && activeTab === 'sectors' && (
           <SectorFlowView
             sectors={sectors}
             onInspectSector={handleInspectSectorFromFlow}
           />
         )}
 
-        {activeTab === 'journal' && (
+        {isAdmin && activeTab === 'journal' && (
           <TradeJournalView
             entries={journalEntries}
             onAddEntry={handleAddJournalEntry}
@@ -363,9 +421,11 @@ export default function App() {
 
         {activeTab === 'methodology' && <MethodologyView />}
 
-        {activeTab === 'pricing' && (
+        {isAdmin && activeTab === 'pricing' && (
           <PricingView onOpenTerminal={() => setActiveTab('terminal')} />
         )}
+
+        {isAdmin && activeTab === 'users' && <AdminUsersView />}
       </main>
 
       {/* Quiet Editorial Footer */}
@@ -376,7 +436,7 @@ export default function App() {
               OrderBlock · Live Institutional Price Action &amp; Intraday Strength Analytics for NSE F&amp;O
             </div>
             <p>
-              Analytical software for educational purposes only. Not SEBI-registered; data and structural levels (Z, S1, R1) are formulaic outputs and not buy or sell recommendations.
+              Analytical software for educational purposes only. Not SEBI-registered; data and structural levels are formulaic outputs and not buy or sell recommendations.
             </p>
           </div>
           <div className="flex items-center gap-5 shrink-0">
@@ -387,34 +447,39 @@ export default function App() {
             >
               Formula Guide
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('pricing')}
-              className="hover:text-slate-200 transition-colors whitespace-nowrap"
-            >
-              Disclosure &amp; Pricing
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('users')}
+                className="hover:text-slate-200 transition-colors whitespace-nowrap"
+              >
+                Gmail Access
+              </button>
+            )}
           </div>
         </div>
       </footer>
 
-      {/* Interactive Stock 5m OB Chart & Level Inspector Modal */}
+      {/* Interactive Stock 5m Chart & Level Inspector Modal */}
       {selectedStock && (
         <StockInspectorModal
           stock={selectedStock}
+          isAdmin={isAdmin}
           onClose={() => setSelectedSymbol(null)}
           onNavigate={handleNavigateInspector}
           onLogTrade={handleAddJournalEntry}
         />
       )}
 
-      {/* Position Sizer & Risk Planner Slide-over Drawer */}
-      <PositionSizerDrawer
-        isOpen={sizerOpen}
-        onClose={() => setSizerOpen(false)}
-        stocks={stocks}
-        onLogTrade={handleAddJournalEntry}
-      />
+      {/* Position Sizer & Risk Planner Slide-over Drawer (Admin Only) */}
+      {isAdmin && (
+        <PositionSizerDrawer
+          isOpen={sizerOpen}
+          onClose={() => setSizerOpen(false)}
+          stocks={stocks}
+          onLogTrade={handleAddJournalEntry}
+        />
+      )}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { MarketIndex, RuleStatus, StockSignal } from '../types/market';
 import { formatINR } from '../data/fnoEngine';
 import { TopTenPipeline } from './TopTenPipeline';
+import { StockIcon } from './StockIcon';
 
 type FilterMode = 'all' | 'pick' | 'in_zone' | 'sector_cap' | 'event_risk';
 type SortMode = 'strength' | 'change' | 'distance' | 'volume';
@@ -24,6 +25,7 @@ type LayoutMode = 'both' | 'pipeline' | 'boards';
 interface TerminalViewProps {
   stocks: StockSignal[];
   indices: MarketIndex[];
+  isAdmin: boolean;
   sessionDate?: string;
   scanTime: string;
   fetchedAt?: number;
@@ -65,6 +67,7 @@ function formatNowIST(date: Date): { dateStr: string; timeStr: string } {
 export const TerminalView: React.FC<TerminalViewProps> = ({
   stocks,
   indices,
+  isAdmin,
   sessionDate,
   scanTime,
   fetchedAt,
@@ -186,7 +189,13 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
               isBull ? 'text-emerald-400' : 'text-rose-400'
             }`}
           >
-            {isBull ? 'LONG BUILD-UP · Z & S1' : 'SHORT BUILD-UP · Z & R1'}
+            {isAdmin
+              ? isBull
+                ? 'LONG BUILD-UP · Z & S1'
+                : 'SHORT BUILD-UP · Z & R1'
+              : isBull
+                ? 'TOP GAINERS · LIVE'
+                : 'TOP DECLINERS · LIVE'}
           </span>
         </div>
 
@@ -216,8 +225,15 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                   <th className="py-2.5 px-2 font-medium whitespace-nowrap">Symbol</th>
                   <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">LTP (₹)</th>
                   <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">Score</th>
-                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">Zone (Z)</th>
-                  <th className="py-2.5 pl-2 pr-4 text-right font-medium whitespace-nowrap">Rule</th>
+                  {isAdmin && (
+                    <>
+                      <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">Zone (Z)</th>
+                      <th className="py-2.5 pl-2 pr-4 text-right font-medium whitespace-nowrap">Rule</th>
+                    </>
+                  )}
+                  {!isAdmin && (
+                    <th className="py-2.5 pl-2 pr-4 text-right font-medium whitespace-nowrap">Prev Close</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05] text-[13px]">
@@ -247,13 +263,18 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Symbol & Sector (clean unboxed text) */}
-                      <td className="py-2.5 px-2 min-w-[130px]">
-                        <div className="font-semibold text-white group-hover:text-emerald-300 transition-colors leading-tight">
-                          {stock.symbol}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-[150px] leading-tight mt-0.5">
-                          {stock.sector}
+                      {/* Symbol & Sector with recognizable Stock Icon */}
+                      <td className="py-2.5 px-2 min-w-[155px]">
+                        <div className="flex items-center gap-2.5">
+                          <StockIcon symbol={stock.symbol} size="md" />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white group-hover:text-emerald-300 transition-colors leading-tight truncate">
+                              {stock.symbol}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate max-w-[130px] leading-tight mt-0.5">
+                              {stock.sector}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
@@ -294,40 +315,53 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Zone Distance */}
-                      <td className="py-2.5 px-2 text-right font-mono-num whitespace-nowrap">
-                        {stock.zoneState === 'withheld' ? (
-                          <span className="text-xs text-amber-400/90">Withheld</span>
-                        ) : stock.zoneState === 'in_zone' ? (
-                          <div>
-                            <div className={isBull ? 'text-emerald-400 font-semibold leading-tight' : 'text-red-400 font-semibold leading-tight'}>
-                              In Z
-                            </div>
-                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                              Retesting
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <div className="text-slate-200 leading-tight">
-                              {stock.distanceToZPct > 0 ? `+${stock.distanceToZPct.toFixed(2)}%` : `${stock.distanceToZPct.toFixed(2)}%`}
-                            </div>
-                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                              {stock.zoneState === 'approaching' ? 'Near Z' : 'Extended'}
-                            </div>
-                          </div>
-                        )}
-                      </td>
+                      {isAdmin ? (
+                        <>
+                          {/* Zone Distance */}
+                          <td className="py-2.5 px-2 text-right font-mono-num whitespace-nowrap">
+                            {stock.zoneState === 'withheld' ? (
+                              <span className="text-xs text-amber-400/90">Withheld</span>
+                            ) : stock.zoneState === 'in_zone' ? (
+                              <div>
+                                <div className={isBull ? 'text-emerald-400 font-semibold leading-tight' : 'text-red-400 font-semibold leading-tight'}>
+                                  In Z
+                                </div>
+                                <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                                  Retesting
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="text-slate-200 leading-tight">
+                                  {stock.distanceToZPct > 0 ? `+${stock.distanceToZPct.toFixed(2)}%` : `${stock.distanceToZPct.toFixed(2)}%`}
+                                </div>
+                                <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                                  {stock.zoneState === 'approaching' ? 'Near Z' : 'Extended'}
+                                </div>
+                              </div>
+                            )}
+                          </td>
 
-                      {/* Rule Status (no pill boxes, clean text + semantic icon) */}
-                      <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
-                        <div className={`inline-flex items-center justify-end gap-1 text-xs ${ruleMeta.className}`}>
-                          {stock.ruleStatus === 'pick' && <ShieldCheck className="w-3.5 h-3.5 shrink-0" />}
-                          {stock.ruleStatus === 'sector_cap' && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
-                          {stock.ruleStatus === 'event_risk' && <ShieldAlert className="w-3.5 h-3.5 shrink-0" />}
-                          <span>{ruleMeta.text}</span>
-                        </div>
-                      </td>
+                          {/* Rule Status (no pill boxes, clean text + semantic icon) */}
+                          <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
+                            <div className={`inline-flex items-center justify-end gap-1 text-xs ${ruleMeta.className}`}>
+                              {stock.ruleStatus === 'pick' && <ShieldCheck className="w-3.5 h-3.5 shrink-0" />}
+                              {stock.ruleStatus === 'sector_cap' && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                              {stock.ruleStatus === 'event_risk' && <ShieldAlert className="w-3.5 h-3.5 shrink-0" />}
+                              <span>{ruleMeta.text}</span>
+                            </div>
+                          </td>
+                        </>
+                      ) : (
+                        <td className="py-2.5 pl-2 pr-4 text-right font-mono-num whitespace-nowrap">
+                          <div className="text-slate-300 leading-tight">
+                            ₹{formatINR(stock.prevClose, stock.prevClose >= 1000 ? 1 : 2)}
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                            Open ₹{formatINR(stock.open, stock.open >= 1000 ? 0 : 1)}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -463,38 +497,49 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         </div>
       </div>
 
-      {/* Workspace Layout Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
-          {(
-            [
-              { id: 'both', label: 'Pipeline + Boards' },
-              { id: 'pipeline', label: 'Top-10 Flow' },
-              { id: 'boards', label: 'Boards Only' },
-            ] as { id: LayoutMode; label: string }[]
-          ).map((mode) => (
-            <button
-              key={mode.id}
-              type="button"
-              onClick={() => setLayoutMode(mode.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
-                layoutMode === mode.id
-                  ? 'bg-slate-800 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {mode.label}
-            </button>
-          ))}
+      {/* Workspace Layout Switcher (Admin Only) */}
+      {isAdmin ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
+            {(
+              [
+                { id: 'both', label: 'Pipeline + Boards' },
+                { id: 'pipeline', label: 'Top-10 Flow' },
+                { id: 'boards', label: 'Boards Only' },
+              ] as { id: LayoutMode; label: string }[]
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setLayoutMode(mode.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
+                  layoutMode === mode.id
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          <span className="text-xs font-mono-num text-slate-500">
+            Formula: One-Directional Move ÷ 50D Avg Daily Move · Sector Cap 2/2
+          </span>
         </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span>
+            Basic Viewer Mode · Showing live NSE Bullish &amp; Bearish boards and intraday price action.
+          </span>
+          <span className="text-slate-500">
+            Institutional Top-10 Pipeline, Z / S1 / R1 zones, and Position Sizer require Admin access.
+          </span>
+        </div>
+      )}
 
-        <span className="text-xs font-mono-num text-slate-500">
-          Formula: One-Directional Move ÷ 50D Avg Daily Move · Sector Cap 2/2
-        </span>
-      </div>
-
-      {/* Rich Visual Top-10 Calculation Pipeline */}
-      {layoutMode !== 'boards' && (
+      {/* Rich Visual Top-10 Calculation Pipeline (Admin Only) */}
+      {isAdmin && layoutMode !== 'boards' && (
         <TopTenPipeline
           stocks={stocks}
           autoScan={autoScan}
@@ -503,7 +548,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       )}
 
       {/* Workspace Filter & Search Bar + Full Dual Boards */}
-      {layoutMode !== 'pipeline' && (
+      {(!isAdmin || layoutMode !== 'pipeline') && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
@@ -529,31 +574,33 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 )}
               </div>
 
-              {/* Interactive Rule Filter Segmented Control */}
-              <div className="flex flex-wrap items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'pick', label: 'Official Picks' },
-                    { id: 'in_zone', label: 'In Z Zone' },
-                    { id: 'sector_cap', label: 'Sector Cap' },
-                    { id: 'event_risk', label: 'Event Risk' },
-                  ] as { id: FilterMode; label: string }[]
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setFilterMode(tab.id)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
-                      filterMode === tab.id
-                        ? 'bg-slate-800 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              {/* Interactive Rule Filter Segmented Control (Admin Only) */}
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-1 p-1 rounded-md bg-[#0F141B] border border-white/[0.08]">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'pick', label: 'Official Picks' },
+                      { id: 'in_zone', label: 'In Z Zone' },
+                      { id: 'sector_cap', label: 'Sector Cap' },
+                      { id: 'event_risk', label: 'Event Risk' },
+                    ] as { id: FilterMode; label: string }[]
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setFilterMode(tab.id)}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
+                        filterMode === tab.id
+                          ? 'bg-slate-800 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Sector & Sort Selectors */}
@@ -580,9 +627,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 <option value="strength" className="bg-[#0F141B]">
                   Sort: Strength Score
                 </option>
-                <option value="distance" className="bg-[#0F141B]">
-                  Sort: Nearest to Z
-                </option>
+                {isAdmin && (
+                  <option value="distance" className="bg-[#0F141B]">
+                    Sort: Nearest to Z
+                  </option>
+                )}
                 <option value="change" className="bg-[#0F141B]">
                   Sort: % Change
                 </option>
