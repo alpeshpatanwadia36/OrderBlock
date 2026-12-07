@@ -31,7 +31,10 @@ export interface LiveMarketSnapshot {
 
 const SECTOR_PICK_CAP = 2;
 const MAX_PICKS_PER_SIDE = 6;
-const YAHOO_CHART_HOST = 'https://query1.finance.yahoo.com/v8/finance/chart/';
+const YAHOO_CHART_HOSTS = [
+  'https://query1.finance.yahoo.com/v8/finance/chart/',
+  'https://query2.finance.yahoo.com/v8/finance/chart/',
+];
 
 // Strictly allowlisted NSE F&O universe (no user-controlled URLs or symbols)
 const NSE_FNO_UNIVERSE: FnoUniverseItem[] = [
@@ -87,14 +90,6 @@ const NSE_INDICES = [
   { name: 'INDIA VIX', yahooSymbol: '^INDIAVIX' },
 ];
 
-interface HistoricalBaseline {
-  avgDailyMove50d: number;
-  avgVolume20d: number;
-  updatedAt: number;
-}
-
-const baselineCache = new Map<string, HistoricalBaseline>();
-const BASELINE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const SNAPSHOT_TTL_MS = 18 * 1000; // 18 seconds fresh cache
 
 let cachedSnapshot: LiveMarketSnapshot | null = null;
@@ -104,25 +99,60 @@ function roundPrice(p: number): number {
   return Math.round(p * 20) / 20;
 }
 
+const istTimeFormatter = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+const istDateFormatter = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  weekday: 'short',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
+const istDayKeyFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 function formatIST(unixSeconds: number): string {
-  const dt = new Date(unixSeconds * 1000);
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(dt);
+  return istTimeFormatter.format(new Date(unixSeconds * 1000));
 }
 
 function formatISTDate(unixSeconds: number): string {
-  const dt = new Date(unixSeconds * 1000);
-  return new Intl.DateTimeFormat('en-IN', {
+  return istDateFormatter.format(new Date(unixSeconds * 1000));
+}
+
+function getISTDayKey(unixSeconds: number): string {
+  return istDayKeyFormatter.format(new Date(unixSeconds * 1000));
+}
+
+function inferNseMarketState(metaState: string | undefined, latestUnix: number): string {
+  if (metaState) return metaState;
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Kolkata',
     weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(dt);
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const weekday = parts.find((p) => p.type === 'weekday')?.value ?? '';
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const mins = hour * 60 + minute;
+  const isWeekday = !['Sat', 'Sun'].includes(weekday);
+  const isRecentTick = Date.now() - latestUnix * 1000 < 20 * 60 * 1000;
+  if (isWeekday && mins >= 9 * 60 + 15 && mins <= 15 * 60 + 30 && isRecentTick) {
+    return 'REGULAR';
+  }
+  return 'CLOSED';
 }
 
 interface YahooChartResponse {
@@ -156,26 +186,31 @@ interface YahooChartResponse {
 async function fetchYahooChart(
   yahooSymbol: string,
   interval: '5m' | '1d',
-  range: '1d' | '3mo'
+  range: '1d' | '5d'
 ): Promise<YahooChartResponse | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
-  try {
-    const url = `${YAHOO_CHART_HOST}${yahooSymbol}?interval=${interval}&range=${range}&includePrePost=false`;
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as YahooChartResponse;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
+  for (const host of YAHOO_CHART_HOSTS) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5500);
+    try {
+      const url = `${host}${yahooSymbol}?interval=${interval}&range=${range}&includePrePost=false`;
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        return (await res.json()) as YahooChartResponse;
+      }
+    } catch {
+      // Fall through to secondary Yahoo host
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  return null;
 }
 
 async function mapWithConcurrency<T, R>(
@@ -198,73 +233,12 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function getHistoricalBaseline(item: FnoUniverseItem, fallbackPrice: number): Promise<HistoricalBaseline> {
-  const existing = baselineCache.get(item.symbol);
-  if (existing && Date.now() - existing.updatedAt < BASELINE_TTL_MS) {
-    return existing;
-  }
-
-  const data = await fetchYahooChart(item.yahooSymbol, '1d', '3mo');
-  const result = data?.chart?.result?.[0];
-  const quote = result?.indicators?.quote?.[0];
-
-  if (quote?.high && quote?.low && quote?.open && quote?.close) {
-    const moves: number[] = [];
-    const vols: number[] = [];
-    const len = quote.close.length;
-
-    // Exclude today's incomplete session (last bar) and use up to 50 completed sessions
-    const endIdx = Math.max(0, len - 1);
-    const startIdx = Math.max(0, endIdx - 50);
-
-    for (let i = startIdx; i < endIdx; i++) {
-      const h = quote.high[i];
-      const l = quote.low[i];
-      const o = quote.open[i];
-      const c = quote.close[i];
-      const v = quote.volume?.[i];
-      if (typeof h === 'number' && typeof l === 'number' && typeof o === 'number' && typeof c === 'number' && h > l) {
-        // OrderBlock average daily directional range (blend of open-to-close & intraday range)
-        const move = Math.max(Math.abs(c - o), (h - l) * 0.65);
-        if (move > 0) moves.push(move);
-      }
-      if (typeof v === 'number' && v > 0) vols.push(v);
-    }
-
-    if (moves.length >= 10) {
-      const avgDailyMove50d = roundPrice(
-        moves.reduce((acc, m) => acc + m, 0) / moves.length
-      );
-      const recentVols = vols.slice(-20);
-      const avgVolume20d =
-        recentVols.length > 0
-          ? recentVols.reduce((acc, v) => acc + v, 0) / recentVols.length
-          : 1500000;
-
-      const computed: HistoricalBaseline = {
-        avgDailyMove50d: Math.max(0.5, avgDailyMove50d),
-        avgVolume20d: Math.max(10000, avgVolume20d),
-        updatedAt: Date.now(),
-      };
-      baselineCache.set(item.symbol, computed);
-      return computed;
-    }
-  }
-
-  // Fallback estimate (~1.6% of spot) if 3mo history temporarily unavailable
-  return {
-    avgDailyMove50d: roundPrice(Math.max(1, fallbackPrice * 0.016)),
-    avgVolume20d: 1800000,
-    updatedAt: Date.now(),
-  };
-}
-
 /** Detect real 5-minute Order Block (last opposing candle before strongest BOS displacement) */
 function detectRealOrderBlock(
   candles: Candle5m[],
   side: Side
 ): OrderBlockLevels | null {
-  if (candles.length < 8) return null;
+  if (candles.length < 3) return null;
 
   const isBull = side === 'bullish';
   let bestObIndex = -1;
@@ -272,22 +246,24 @@ function detectRealOrderBlock(
   let bestBosLevel = 0;
   let bestImpulseScore = -1;
 
-  // Scan after opening range (index >= 3) up to 3 candles before latest bar
-  const scanStart = Math.min(3, candles.length - 4);
-  const scanEnd = candles.length - 2;
+  // Scan after opening bars (adapts gracefully during early 09:15-09:45 session)
+  const scanStart = candles.length >= 8 ? 3 : 0;
+  const scanEnd = Math.max(scanStart + 1, candles.length - 1);
 
   for (let i = scanStart; i < scanEnd; i++) {
     const c = candles[i];
     const isOpposing = isBull ? c.close <= c.open : c.close >= c.open;
     if (!isOpposing) continue;
 
-    // Look ahead 1-3 candles for impulsive displacement breaking recent swing structure
     const lookbackSlice = candles.slice(Math.max(0, i - 6), i);
-    if (lookbackSlice.length === 0) continue;
-
-    const swingRef = isBull
-      ? Math.max(...lookbackSlice.map((b) => b.high))
-      : Math.min(...lookbackSlice.map((b) => b.low));
+    const swingRef =
+      lookbackSlice.length > 0
+        ? isBull
+          ? Math.max(...lookbackSlice.map((b) => b.high))
+          : Math.min(...lookbackSlice.map((b) => b.low))
+        : isBull
+          ? c.high
+          : c.low;
 
     const nextWindow = candles.slice(i + 1, Math.min(candles.length, i + 4));
     if (nextWindow.length === 0) continue;
@@ -301,7 +277,10 @@ function detectRealOrderBlock(
     const avgVol =
       nextWindow.reduce((sum, b) => sum + b.volume, 0) / nextWindow.length;
 
-    const score = displacement * (brokeStructure ? 2.2 : 1.0) * (1 + Math.log10(Math.max(10, avgVol)) * 0.05);
+    const score =
+      displacement *
+      (brokeStructure ? 2.2 : 1.0) *
+      (1 + Math.log10(Math.max(10, avgVol)) * 0.05);
 
     if (score > bestImpulseScore) {
       bestImpulseScore = score;
@@ -311,10 +290,10 @@ function detectRealOrderBlock(
     }
   }
 
-  // Fallback: if trend had no red/green opposing candle after OR, pick lowest/highest pullback bar
+  // Fallback: pick strongest pullback bar in session
   if (bestObIndex === -1) {
-    bestObIndex = Math.min(candles.length - 3, Math.max(3, Math.floor(candles.length * 0.45)));
-    bestBosIndex = Math.min(candles.length - 1, bestObIndex + 2);
+    bestObIndex = Math.max(0, Math.min(candles.length - 2, Math.floor(candles.length * 0.45)));
+    bestBosIndex = Math.min(candles.length - 1, bestObIndex + 1);
     bestBosLevel = isBull ? candles[bestObIndex].high : candles[bestObIndex].low;
   }
 
@@ -362,6 +341,16 @@ function detectRealOrderBlock(
   };
 }
 
+interface RawBar {
+  ts: number;
+  dayKey: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
 async function fetchSingleLiveStock(
   item: FnoUniverseItem
 ): Promise<{
@@ -370,22 +359,18 @@ async function fetchSingleLiveStock(
   marketState: string;
   latestUnix: number;
 } | null> {
-  const chartJson = await fetchYahooChart(item.yahooSymbol, '5m', '1d');
+  // Single 5-day 5m fetch provides BOTH today's live intraday candles AND prior sessions' range/volume baseline
+  const chartJson = await fetchYahooChart(item.yahooSymbol, '5m', '5d');
   const result = chartJson?.chart?.result?.[0];
   const meta = result?.meta;
   const timestamps = result?.timestamp;
   const quote = result?.indicators?.quote?.[0];
 
-  if (!meta || !timestamps || !quote || timestamps.length < 5) {
+  if (!meta || !timestamps || !quote || timestamps.length === 0) {
     return null;
   }
 
-  const candles: Candle5m[] = [];
-  let cumPV = 0;
-  let cumVol = 0;
-  let dayHigh = -Infinity;
-  let dayLow = Infinity;
-
+  const allBars: RawBar[] = [];
   for (let i = 0; i < timestamps.length; i++) {
     const o = quote.open?.[i];
     const h = quote.high?.[i];
@@ -403,32 +388,90 @@ async function fetchSingleLiveStock(
       continue;
     }
 
-    const vol = Math.max(0, Math.round(v));
-    const typical = (h + l + c) / 3;
-    cumPV += typical * Math.max(1, vol);
-    cumVol += Math.max(1, vol);
+    allBars.push({
+      ts: timestamps[i],
+      dayKey: getISTDayKey(timestamps[i]),
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: Math.max(0, Math.round(v)),
+    });
+  }
+
+  if (allBars.length === 0) return null;
+
+  // Group bars by IST session day
+  const dayBuckets = new Map<string, RawBar[]>();
+  for (const bar of allBars) {
+    const list = dayBuckets.get(bar.dayKey);
+    if (list) {
+      list.push(bar);
+    } else {
+      dayBuckets.set(bar.dayKey, [bar]);
+    }
+  }
+
+  const orderedDays = Array.from(dayBuckets.keys()).sort();
+  const latestDayKey = orderedDays[orderedDays.length - 1];
+  const todayBars = dayBuckets.get(latestDayKey) ?? [];
+  if (todayBars.length === 0) return null;
+
+  // Compute historical baseline (average daily move & volume) from prior completed sessions in the 5d window
+  const priorMoves: number[] = [];
+  const priorVolumes: number[] = [];
+  let prevSessionClose: number | null = null;
+
+  for (let d = 0; d < orderedDays.length - 1; d++) {
+    const bars = dayBuckets.get(orderedDays[d]) ?? [];
+    if (bars.length < 10) continue;
+    const dOpen = bars[0].open;
+    const dClose = bars[bars.length - 1].close;
+    let dHigh = -Infinity;
+    let dLow = Infinity;
+    let dVol = 0;
+    for (const b of bars) {
+      if (b.high > dHigh) dHigh = b.high;
+      if (b.low < dLow) dLow = b.low;
+      dVol += b.volume;
+    }
+    const move = Math.max(Math.abs(dClose - dOpen), (dHigh - dLow) * 0.65);
+    if (move > 0) priorMoves.push(move);
+    if (dVol > 0) priorVolumes.push(dVol);
+    prevSessionClose = dClose;
+  }
+
+  // Build VWAP-annotated 5m candles for today's session
+  const candles: Candle5m[] = [];
+  let cumPV = 0;
+  let cumVol = 0;
+  let dayHigh = -Infinity;
+  let dayLow = Infinity;
+
+  for (const bar of todayBars) {
+    const typical = (bar.high + bar.low + bar.close) / 3;
+    cumPV += typical * Math.max(1, bar.volume);
+    cumVol += Math.max(1, bar.volume);
     const vwap = roundPrice(cumPV / cumVol);
 
-    if (h > dayHigh) dayHigh = h;
-    if (l < dayLow) dayLow = l;
+    if (bar.high > dayHigh) dayHigh = bar.high;
+    if (bar.low < dayLow) dayLow = bar.low;
 
     candles.push({
-      time: formatIST(timestamps[i]),
-      open: roundPrice(o),
-      high: roundPrice(h),
-      low: roundPrice(l),
-      close: roundPrice(c),
-      volume: vol,
+      time: formatIST(bar.ts),
+      open: roundPrice(bar.open),
+      high: roundPrice(bar.high),
+      low: roundPrice(bar.low),
+      close: roundPrice(bar.close),
+      volume: bar.volume,
       vwap,
     });
   }
 
-  if (candles.length < 5) return null;
-
   const open = candles[0].open;
   const ltp = roundPrice(meta.regularMarketPrice ?? candles[candles.length - 1].close);
   const prevClose = roundPrice(
-    meta.chartPreviousClose ?? meta.previousClose ?? open
+    prevSessionClose ?? meta.previousClose ?? meta.chartPreviousClose ?? open
   );
   const sessionHigh = roundPrice(
     Math.max(dayHigh, meta.regularMarketDayHigh ?? dayHigh, ltp)
@@ -437,8 +480,15 @@ async function fetchSingleLiveStock(
     Math.min(dayLow, meta.regularMarketDayLow ?? dayLow, ltp)
   );
 
-  const baseline = await getHistoricalBaseline(item, ltp);
-  const avgDailyMove50d = baseline.avgDailyMove50d;
+  const avgDailyMove50d =
+    priorMoves.length > 0
+      ? Math.max(0.5, roundPrice(priorMoves.reduce((acc, m) => acc + m, 0) / priorMoves.length))
+      : roundPrice(Math.max(1, ltp * 0.016));
+
+  const avgVolume20d =
+    priorVolumes.length > 0
+      ? Math.max(10000, priorVolumes.reduce((acc, v) => acc + v, 0) / priorVolumes.length)
+      : 1500000;
 
   // Determine direction from session open (fall back to prevClose if flat at open)
   const netFromOpen = ltp - open;
@@ -462,22 +512,44 @@ async function fetchSingleLiveStock(
     (primaryExcursion / Math.max(0.05, oppositeMove || avgDailyMove50d * 0.1)).toFixed(1)
   );
 
-  // OrderBlock intraday strength score = Today's One-Directional Move / 50D Avg Daily Move
+  // OrderBlock intraday strength score = Today's One-Directional Move / Avg Daily Move
   const rawScore = Number((oneDirMove / Math.max(0.25, avgDailyMove50d)).toFixed(2));
   const changePct = Number((((ltp - prevClose) / Math.max(0.1, prevClose)) * 100).toFixed(2));
 
-  // Real volume ratio vs 20-day average
+  // Real volume ratio vs prior sessions' average (normalized for partial intraday elapsed time)
   const totalVol =
     meta.regularMarketVolume ?? candles.reduce((sum, c) => sum + c.volume, 0);
+  const elapsedFraction = Math.min(1, Math.max(0.12, candles.length / 75));
   const volumeRatio = Number(
-    Math.max(0.3, Math.min(9.9, totalVol / Math.max(10000, baseline.avgVolume20d))).toFixed(1)
+    Math.max(
+      0.3,
+      Math.min(9.9, totalVol / Math.max(10000, avgVolume20d * elapsedFraction))
+    ).toFixed(1)
   );
 
-  // Event Risk: abnormal intraday move > 3.6x 50D avg move
+  // Event Risk: abnormal intraday move > 3.6x avg move
   const eventRisk = rawScore >= 3.6 || Math.abs(changePct) >= 7.5;
 
-  // Detect real 5m Order Block levels unless eventRisk
-  const levels = eventRisk ? null : detectRealOrderBlock(candles, side);
+  // Detect real 5m Order Block levels unless eventRisk (if <3 candles right at 09:15, include tail of prior day for structure)
+  const obCandles =
+    candles.length >= 3
+      ? candles
+      : (() => {
+          const prevDayKey = orderedDays[orderedDays.length - 2];
+          const prevTail = (prevDayKey ? dayBuckets.get(prevDayKey) ?? [] : []).slice(-6);
+          const mappedTail: Candle5m[] = prevTail.map((b) => ({
+            time: formatIST(b.ts),
+            open: roundPrice(b.open),
+            high: roundPrice(b.high),
+            low: roundPrice(b.low),
+            close: roundPrice(b.close),
+            volume: b.volume,
+            vwap: roundPrice((b.high + b.low + b.close) / 3),
+          }));
+          return [...mappedTail, ...candles];
+        })();
+
+  const levels = eventRisk ? null : detectRealOrderBlock(obCandles, side);
 
   let zoneState: ZoneState = 'withheld';
   let distanceToZPct = 0;
@@ -518,11 +590,11 @@ async function fetchSingleLiveStock(
       candles.length - 1,
       Math.round((s / (sampleCount - 1)) * (candles.length - 1))
     );
-    const signedNorm = (candles[idx].close - open) / Math.max(0.25, avgDailyMove50d);
-    trajectory.push(Number(signedNorm.toFixed(3)));
+    const pt = Number(((candles[idx].close - open) / Math.max(0.25, avgDailyMove50d)).toFixed(3));
+    trajectory.push(pt);
   }
 
-  // Derived build-up pressure indicator from real volume expansion & directional strength
+  // Institutional participation / OI proxy derived from real live volume expansion & directional move
   const oiChangePct = Number(
     Math.min(35, Math.max(1.2, volumeRatio * 4.5 + rawScore * 2.8)).toFixed(1)
   );
@@ -539,6 +611,8 @@ async function fetchSingleLiveStock(
       )
     )
   );
+
+  const latestUnix = meta.regularMarketTime ?? todayBars[todayBars.length - 1].ts;
 
   return {
     data: {
@@ -569,8 +643,8 @@ async function fetchSingleLiveStock(
       candles,
     },
     eventRisk,
-    marketState: meta.marketState ?? 'REGULAR',
-    latestUnix: meta.regularMarketTime ?? timestamps[timestamps.length - 1],
+    marketState: inferNseMarketState(meta.marketState, latestUnix),
+    latestUnix,
   };
 }
 
@@ -612,7 +686,7 @@ export async function getLiveMarketSnapshot(forceRefresh = false): Promise<LiveM
   inflightFetch = (async () => {
     try {
       const [stockResults, indices] = await Promise.all([
-        mapWithConcurrency(NSE_FNO_UNIVERSE, 8, fetchSingleLiveStock),
+        mapWithConcurrency(NSE_FNO_UNIVERSE, 10, fetchSingleLiveStock),
         fetchLiveIndices(),
       ]);
 
@@ -650,7 +724,7 @@ export async function getLiveMarketSnapshot(forceRefresh = false): Promise<LiveM
 
           if (item.eventRisk) {
             ruleStatus = 'event_risk';
-            ruleNote = 'Abnormal session volatility (>3.6x 50D avg) — levels withheld';
+            ruleNote = 'Abnormal session volatility (>3.6x avg) — levels withheld';
           } else if (totalPicks < MAX_PICKS_PER_SIDE) {
             const used = sectorPickCount[item.data.sector] || 0;
             if (used >= SECTOR_PICK_CAP) {
@@ -731,7 +805,7 @@ export async function getLiveMarketSnapshot(forceRefresh = false): Promise<LiveM
         .sort((a, b) => b.avgStrength - a.avgStrength);
 
       const latestUnix = Math.max(...valid.map((v) => v.latestUnix));
-      const marketState = valid[0]?.marketState ?? 'REGULAR';
+      const marketState = valid[0]?.marketState ?? 'CLOSED';
 
       const snapshot: LiveMarketSnapshot = {
         stocks,

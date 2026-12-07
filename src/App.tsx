@@ -79,10 +79,14 @@ export default function App() {
         forceRefresh ? '/api/market/refresh' : '/api/market/snapshot',
         { method: forceRefresh ? 'POST' : 'GET' }
       );
-      if (!res.ok) {
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!res.ok || !contentType.includes('application/json')) {
         throw new Error('Live NSE market endpoint returned an error');
       }
       const data = (await res.json()) as MarketSnapshotPayload;
+      if (!data || !Array.isArray(data.stocks)) {
+        throw new Error('Invalid market snapshot payload');
+      }
       setSnapshot(data);
       setFeedError(null);
     } catch {
@@ -93,44 +97,60 @@ export default function App() {
     }
   }, []);
 
-  // Subscribe to real-time SSE stream when Auto-Scan is active, or fetch once when paused
+  // Immediate REST snapshot on load + live SSE stream with automatic 20s REST polling fallback (for Vercel serverless)
   useEffect(() => {
+    void fetchSnapshotOnce(false);
+
     if (!autoScan) {
-      if (!snapshot) {
-        void fetchSnapshotOnce(false);
-      }
       return;
     }
 
-    let fallbackTimer: number | null = null;
-    const source = new EventSource('/api/market/stream');
+    let pollTimer: number | null = null;
+    let sseClosed = false;
 
-    const handleSnapshotEvent = (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as MarketSnapshotPayload;
-        setSnapshot(data);
-        setFeedError(null);
-        setIsLoading(false);
-      } catch {
-        // Ignore malformed event frame
-      }
+    const startRestPolling = () => {
+      if (pollTimer !== null) return;
+      pollTimer = window.setInterval(() => {
+        void fetchSnapshotOnce(false);
+      }, 20000);
     };
 
-    source.addEventListener('snapshot', handleSnapshotEvent);
-    source.onerror = () => {
-      // If SSE temporarily disconnects, fall back to direct REST fetch
-      if (!snapshot && fallbackTimer === null) {
-        fallbackTimer = window.setTimeout(() => {
-          void fetchSnapshotOnce(false);
-        }, 1200);
-      }
-    };
+    let source: EventSource | null = null;
+    try {
+      source = new EventSource('/api/market/stream');
+
+      const handleSnapshotEvent = (event: MessageEvent) => {
+        try {
+          const data = JSON.parse(event.data) as MarketSnapshotPayload;
+          if (data && Array.isArray(data.stocks)) {
+            setSnapshot(data);
+            setFeedError(null);
+            setIsLoading(false);
+          }
+        } catch {
+          // Ignore malformed event frame
+        }
+      };
+
+      source.addEventListener('snapshot', handleSnapshotEvent);
+      source.onerror = () => {
+        // Serverless deployments (e.g. Vercel) do not keep SSE open — switch cleanly to 20s REST polling
+        if (!sseClosed) {
+          sseClosed = true;
+          source?.close();
+          source = null;
+          startRestPolling();
+        }
+      };
+    } catch {
+      startRestPolling();
+    }
 
     return () => {
-      source.removeEventListener('snapshot', handleSnapshotEvent);
-      source.close();
-      if (fallbackTimer !== null) {
-        window.clearTimeout(fallbackTimer);
+      sseClosed = true;
+      source?.close();
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
       }
     };
   }, [autoScan, fetchSnapshotOnce]);
