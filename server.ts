@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getLiveMarketSnapshot } from './src/server/liveMarketService.ts';
+import { getLiveMarketSnapshot } from './src/server/liveMarketService.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
