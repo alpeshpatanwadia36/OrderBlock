@@ -122,4 +122,30 @@ export interface JournalEntry {
   notes: string;
 }
 
-export type NavTab = 'terminal' | 'sectors' | 'journal' | 'methodology' | 'pricing' | 'users';
+export type NavTab = 'terminal' | 'paper' | 'sectors' | 'journal' | 'methodology' | 'pricing' | 'users';
+
+export interface PaperAccountDoc {
+  ownerId: string;
+  startingCapital: number;
+  cashBalance: number;
+}
+
+export interface PaperTradeDoc {
+  id: string;
+  ownerId: string;
+  symbol: string;
+  name: string;
+  sector: string;
+  side: 'buy' | 'short';
+  quantity: number;
+  entryPrice: number;
+  stopLoss: number;
+  targetPrice: number;
+  status: 'open' | 'closed';
+  exitPrice: number;
+  brokerage: number;
+  realizedPnl: number;
+  openedDate: string;
+  closedDate: string;
+  notes: string;
+}

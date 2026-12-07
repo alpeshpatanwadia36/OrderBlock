@@ -65,6 +65,158 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PaperAccount": {
+      "title": "PaperAccount",
+      "description": "Virtual practice trading account tracking starting capital and available cash balance for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "startingCapital": {
+          "type": "number",
+          "description": "Virtual starting capital in INR."
+        },
+        "cashBalance": {
+          "type": "number",
+          "description": "Current uninvested virtual cash balance in INR."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the virtual account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last cash balance update."
+        }
+      },
+      "required": ["ownerId", "startingCapital", "cashBalance", "createdAt", "updatedAt"]
+    },
+    "PaperTrade": {
+      "title": "PaperTrade",
+      "description": "A simulated Buy or Short NSE stock trade executed at live market price and tracked until closed.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the trade owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "description": "NSE stock symbol.",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "name": {
+          "type": "string",
+          "description": "Company display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "sector": {
+          "type": "string",
+          "description": "Sector name.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "side": {
+          "type": "string",
+          "enum": ["buy", "short"],
+          "description": "Trade direction: buy (long) or short (intraday sell first)."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Number of shares."
+        },
+        "entryPrice": {
+          "type": "number",
+          "description": "Live NSE execution price at entry in INR."
+        },
+        "stopLoss": {
+          "type": "number",
+          "description": "Planned stop-loss exit price in INR (0 if unset)."
+        },
+        "targetPrice": {
+          "type": "number",
+          "description": "Planned profit target price in INR (0 if unset)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"],
+          "description": "Whether the position is currently open or squared off."
+        },
+        "exitPrice": {
+          "type": "number",
+          "description": "Live NSE execution price when closed (0 while open)."
+        },
+        "brokerage": {
+          "type": "number",
+          "description": "Estimated simulated brokerage and charges in INR."
+        },
+        "realizedPnl": {
+          "type": "number",
+          "description": "Net realized profit or loss in INR once closed (0 while open)."
+        },
+        "openedDate": {
+          "type": "string",
+          "description": "IST calendar date (YYYY-MM-DD) when opened.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "closedDate": {
+          "type": "string",
+          "description": "IST calendar date (YYYY-MM-DD) when closed, or empty string while open.",
+          "minLength": 0,
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional trade rationale or learning note.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was placed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "symbol",
+        "name",
+        "sector",
+        "side",
+        "quantity",
+        "entryPrice",
+        "stopLoss",
+        "targetPrice",
+        "status",
+        "exitPrice",
+        "brokerage",
+        "realizedPnl",
+        "openedDate",
+        "closedDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -73,6 +225,18 @@
         "$ref": "#/entities/AllowedUser"
       },
       "description": "Directory of authorized Gmail accounts keyed by normalized alphanumeric email ID (emailToId)."
+    },
+    "/users/{userId}/paper_account/{accountId}": {
+      "schema": {
+        "$ref": "#/entities/PaperAccount"
+      },
+      "description": "Per-user virtual practice trading account balance and starting capital."
+    },
+    "/users/{userId}/paper_trades/{tradeId}": {
+      "schema": {
+        "$ref": "#/entities/PaperTrade"
+      },
+      "description": "Per-user simulated live-price practice orders and closed trade history."
     }
   }
 }

@@ -22,6 +22,7 @@ interface StockInspectorModalProps {
   onClose: () => void;
   onNavigate: (direction: 'prev' | 'next') => void;
   onLogTrade: (entry: Omit<JournalEntry, 'id'>) => void;
+  onPracticeTrade?: (symbol: string) => void;
 }
 
 export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
@@ -30,6 +31,7 @@ export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
   onClose,
   onNavigate,
   onLogTrade,
+  onPracticeTrade,
 }) => {
   const [showVwap, setShowVwap] = useState(true);
   const [showOpeningRange, setShowOpeningRange] = useState(true);
@@ -470,6 +472,16 @@ export const StockInspectorModal: React.FC<StockInspectorModalProps> = ({
                     </>
                   )}
                 </button>
+
+                {onPracticeTrade && (
+                  <button
+                    type="button"
+                    onClick={() => onPracticeTrade(stock.symbol)}
+                    className="w-full flex items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-300 transition-colors whitespace-nowrap"
+                  >
+                    Practice {isBull ? 'BUY' : 'SHORT'} {stock.symbol} in Paper Trade →
+                  </button>
+                )}
               </div>
             )}
             </>

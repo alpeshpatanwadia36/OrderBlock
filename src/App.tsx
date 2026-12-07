@@ -19,6 +19,7 @@ import { MethodologyView } from './components/MethodologyView';
 import { PricingView } from './components/PricingView';
 import { StockInspectorModal } from './components/StockInspectorModal';
 import { PositionSizerDrawer } from './components/PositionSizerDrawer';
+import { PaperTradingView } from './components/PaperTradingView';
 
 interface MarketSnapshotPayload {
   stocks: StockSignal[];
@@ -36,10 +37,10 @@ const JOURNAL_STORAGE_KEY = 'orderblock_journal_v1';
 
 const ADMIN_NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: 'terminal', label: 'Terminal' },
+  { id: 'paper', label: 'Paper Trade' },
   { id: 'sectors', label: 'Sector Flow' },
   { id: 'journal', label: 'Journal' },
   { id: 'methodology', label: 'Methodology' },
-  { id: 'pricing', label: 'Pricing' },
   { id: 'users', label: 'Users' },
 ];
 
@@ -59,6 +60,7 @@ export default function App() {
   const [autoScan, setAutoScan] = useState<boolean>(true);
   const [sectorFilter, setSectorFilter] = useState<string>('All Sectors');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [paperSymbol, setPaperSymbol] = useState<string | null>(null);
   const [sizerOpen, setSizerOpen] = useState<boolean>(false);
 
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() => {
@@ -246,6 +248,12 @@ export default function App() {
     setActiveTab('terminal');
   };
 
+  const handleOpenPracticeTrade = (symbol: string) => {
+    setSelectedSymbol(null);
+    setPaperSymbol(symbol);
+    setActiveTab('paper');
+  };
+
   // Block all dashboard UI unless signed in via Gmail and approved (Admin or Active Basic User)
   if (!authReady || accessLoading || !isAuthorized) {
     return <AuthGateView />;
@@ -403,6 +411,15 @@ export default function App() {
             />
           ))}
 
+        {isAdmin && activeTab === 'paper' && (
+          <PaperTradingView
+            stocks={stocks}
+            initialSymbol={paperSymbol}
+            onClearInitialSymbol={() => setPaperSymbol(null)}
+            onSelectStock={(stock) => setSelectedSymbol(stock.symbol)}
+          />
+        )}
+
         {isAdmin && activeTab === 'sectors' && (
           <SectorFlowView
             sectors={sectors}
@@ -468,6 +485,7 @@ export default function App() {
           onClose={() => setSelectedSymbol(null)}
           onNavigate={handleNavigateInspector}
           onLogTrade={handleAddJournalEntry}
+          onPracticeTrade={isAdmin ? handleOpenPracticeTrade : undefined}
         />
       )}
 

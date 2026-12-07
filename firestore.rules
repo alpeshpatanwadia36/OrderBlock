@@ -20,6 +20,10 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
     function isValidId(id) {
       return id is string
         && id.size() >= 1
@@ -99,17 +103,130 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // --- Validation Blueprint for PaperAccount ---
+    function isValidPaperAccount(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'startingCapital',
+          'cashBalance',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'startingCapital',
+          'cashBalance',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.startingCapital is number
+        && data.startingCapital >= 10000
+        && data.startingCapital <= 100000000
+        && data.cashBalance is number
+        && data.cashBalance >= -100000000
+        && data.cashBalance <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Validation Blueprint for PaperTrade ---
+    function isValidPaperTrade(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'symbol',
+          'name',
+          'sector',
+          'side',
+          'quantity',
+          'entryPrice',
+          'stopLoss',
+          'targetPrice',
+          'status',
+          'exitPrice',
+          'brokerage',
+          'realizedPnl',
+          'openedDate',
+          'closedDate',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'symbol',
+          'name',
+          'sector',
+          'side',
+          'quantity',
+          'entryPrice',
+          'stopLoss',
+          'targetPrice',
+          'status',
+          'exitPrice',
+          'brokerage',
+          'realizedPnl',
+          'openedDate',
+          'closedDate',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 30
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.sector is string
+        && data.sector.size() >= 1
+        && data.sector.size() <= 50
+        && data.side in ['buy', 'short']
+        && data.quantity is number
+        && data.quantity >= 1
+        && data.quantity <= 1000000
+        && data.entryPrice is number
+        && data.entryPrice > 0
+        && data.entryPrice <= 1000000
+        && data.stopLoss is number
+        && data.stopLoss >= 0
+        && data.stopLoss <= 1000000
+        && data.targetPrice is number
+        && data.targetPrice >= 0
+        && data.targetPrice <= 1000000
+        && data.status in ['open', 'closed']
+        && data.exitPrice is number
+        && data.exitPrice >= 0
+        && data.exitPrice <= 1000000
+        && data.brokerage is number
+        && data.brokerage >= 0
+        && data.brokerage <= 50000
+        && data.realizedPnl is number
+        && data.realizedPnl >= -100000000
+        && data.realizedPnl <= 100000000
+        && data.openedDate is string
+        && data.openedDate.size() == 10
+        && data.openedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.closedDate is string
+        && data.closedDate.size() <= 10
+        && (data.closedDate.size() == 0 || data.closedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && data.notes is string
+        && data.notes.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection: /allowed_users/{memberId} ---
     match /allowed_users/{memberId} {
-      // PII Isolation: Admins can get any record; non-admin verified users can get ONLY their own email-derived doc
       allow get: if isVerifiedUser()
         && isValidId(memberId)
         && (isAdmin() || isOwnEmailId(memberId));
 
-      // Secure List: Strictly limited to verified Administrators (no email scraping by basic users)
       allow list: if isAdmin();
 
-      // Create: Admin only, strict schema + identity + server timestamps
       allow create: if isVerifiedUser()
         && isValidId(memberId)
         && isValidAllowedUser(incoming(), memberId)
@@ -119,7 +236,6 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isAdmin();
 
-      // Update: Validation blueprint first + action-based affectedKeys + immutable audit fields + server timestamp
       allow update: if isVerifiedUser()
         && isValidId(memberId)
         && isValidAllowedUser(incoming(), memberId)
@@ -131,10 +247,96 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt'])
         && isAdmin();
 
-      // Delete: Admin only (cannot delete the bootstrapped primary admin record if present)
       allow delete: if isVerifiedUser()
         && isValidId(memberId)
         && memberId != emailToId('vasad36@gmail.com')
+        && isAdmin();
+    }
+
+    // --- Collection: /users/{userId}/paper_account/{accountId} ---
+    match /users/{userId}/paper_account/{accountId} {
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && accountId == 'default'
+        && isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && accountId == 'default'
+        && isValidPaperAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && accountId == 'default'
+        && isValidPaperAccount(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['startingCapital', 'cashBalance', 'updatedAt'])
+        && isAdmin();
+    }
+
+    // --- Collection: /users/{userId}/paper_trades/{tradeId} ---
+    match /users/{userId}/paper_trades/{tradeId} {
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(tradeId)
+        && isAdmin();
+
+      allow list: if isOwner(userId)
+        && resource.data.ownerId == request.auth.uid
+        && isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(tradeId)
+        && isValidPaperTrade(incoming(), userId)
+        && incoming().status == 'open'
+        && incoming().exitPrice == 0
+        && incoming().realizedPnl == 0
+        && incoming().closedDate == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId)/paper_account/default)
+        && isAdmin();
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(tradeId)
+        && isValidPaperTrade(incoming(), userId)
+        && existing().status == 'open'
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbol == existing().symbol
+        && incoming().name == existing().name
+        && incoming().sector == existing().sector
+        && incoming().side == existing().side
+        && incoming().quantity == existing().quantity
+        && incoming().entryPrice == existing().entryPrice
+        && incoming().openedDate == existing().openedDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update stop-loss / target / notes while open
+          (
+            incoming().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stopLoss', 'targetPrice', 'notes', 'updatedAt'])
+          ) ||
+          // Action: Close / square-off position at live price
+          (
+            incoming().status == 'closed'
+            && incoming().exitPrice > 0
+            && incoming().closedDate.size() == 10
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'exitPrice', 'brokerage', 'realizedPnl', 'closedDate', 'notes', 'updatedAt'])
+          )
+        )
+        && isAdmin();
+
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(tradeId)
         && isAdmin();
     }
   }
